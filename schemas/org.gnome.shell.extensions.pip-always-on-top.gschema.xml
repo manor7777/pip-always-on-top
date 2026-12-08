@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.pip-always-on-top" path="/org/gnome/shell/extensions/pip-always-on-top/">
+    <key name="stick" type="b">
+      <default>true</default>
+      <summary>Show PiP windows on all workspaces</summary>
+    </key>
+    <key name="move-to-corner" type="b">
+      <default>true</default>
+      <summary>Move new PiP windows to the bottom-right corner</summary>
+    </key>
+    <key name="corner-margin" type="i">
+      <range min="0" max="400"/>
+      <default>24</default>
+      <summary>Gap between the PiP window and the screen edge (pixels)</summary>
+    </key>
+    <key name="extra-titles" type="as">
+      <default>[]</default>
+      <summary>Extra window titles (case-insensitive substrings) treated as PiP</summary>
+    </key>
+  </schema>
+</schemalist>

@@ -1,0 +1,16 @@
+{
+  "uuid": "pip-always-on-top@manor7777.github.io",
+  "name": "PiP Always on Top",
+  "description": "Keeps Picture-in-Picture windows from any app (Firefox, Chrome, Brave, Foyer, ...) above other windows, on every workspace, and moves them to the bottom-right corner.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.pip-always-on-top",
+  "version": 1,
+  "url": "https://github.com/manor7777/pip-always-on-top"
+}
