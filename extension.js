@@ -83,8 +83,8 @@ export default class PipAlwaysOnTop extends Extension {
             (_display, win) => this._track(win));
 
         this._raiseIdle = 0;
-        this._pipClosed = null;      // {pid, time} of the last PiP window that closed
-        this._attention = null;      // {win, pid, time} of the last window that asked for attention
+        this._clearIdle = 0;
+        this._pipClosed = null; // {pid, time} of the last PiP window that closed
         this._attentionId = global.display.connect('window-demands-attention',
             (_display, win) => this._onAttention(win));
 
@@ -109,8 +109,11 @@ export default class PipAlwaysOnTop extends Extension {
             GLib.source_remove(this._raiseIdle);
             this._raiseIdle = 0;
         }
+        if (this._clearIdle) {
+            GLib.source_remove(this._clearIdle);
+            this._clearIdle = 0;
+        }
         this._pipClosed = null;
-        this._attention = null;
         this._settings.disconnect(this._settingsId);
         this._settingsId = 0;
 
@@ -148,8 +151,6 @@ export default class PipAlwaysOnTop extends Extension {
         state.ids.push(win.connect('unmanaging', () => {
             this._untrack(win, state);
             this._windows?.delete(win);
-            if (this._attention?.win === win)
-                this._attention = null;
             if (state.isPip)
                 this._onPipClosed(state.pid);
         }));
@@ -249,36 +250,49 @@ export default class PipAlwaysOnTop extends Extension {
             this._restore(win, state);
         }
         state.isPip = isPip;
-        if (isPip)
+        if (isPip && !state.pid) {
             state.pid = win.get_pid();
+            this._clearPending(state.pid);
+        }
     }
 
     _onPipClosed(pid) {
+        if (pid <= 0)
+            return;
         this._pipClosed = {pid, time: GLib.get_monotonic_time()};
-        this._raiseIfRestored();
+    }
+
+    /* Mutter only signals a window's first request for attention. While a PiP window is open, clear
+     * any request its browser already has pending, so that the one made by restoring is noticed. */
+    _clearPending(pid) {
+        for (const [win, state] of this._windows) {
+            if (!state.isPip && win.demands_attention && win.get_pid() === pid)
+                win.unset_demands_attention();
+        }
     }
 
     _onAttention(win) {
         const state = this._windows?.get(win);
         if (!state || state.isPip)
             return;
-        this._attention = {win, pid: win.get_pid(), time: GLib.get_monotonic_time()};
-        this._raiseIfRestored();
-    }
-
-    /* The two events can arrive in either order, so this runs after each of them. */
-    _raiseIfRestored() {
+        const pid = win.get_pid();
         const closed = this._pipClosed;
-        const asked = this._attention;
-        if (!closed || !asked || closed.pid <= 0 || closed.pid !== asked.pid ||
-            Math.abs(closed.time - asked.time) > RESTORE_WINDOW_MS * 1000)
+        if (!closed || closed.pid !== pid ||
+            GLib.get_monotonic_time() - closed.time > RESTORE_WINDOW_MS * 1000) {
+            // Not a restore. If this app has a PiP window open, don't let the request linger.
+            if ([...this._windows.values()].some(st => st.isPip && st.pid === pid) && !this._clearIdle) {
+                this._clearIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                    this._clearIdle = 0;
+                    this._clearPending(pid);
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
             return;
+        }
         this._pipClosed = null;
-        this._attention = null;
         if (!this._settings.get_boolean('raise-on-restore'))
             return;
 
-        const {win} = asked;
         if (this._raiseIdle)
             GLib.source_remove(this._raiseIdle);
         this._raiseIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {

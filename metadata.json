@@ -11,6 +11,6 @@
     "50"
   ],
   "settings-schema": "org.gnome.shell.extensions.pip-always-on-top",
-  "version": 2,
+  "version": 3,
   "url": "https://github.com/manor7777/pip-always-on-top"
 }
