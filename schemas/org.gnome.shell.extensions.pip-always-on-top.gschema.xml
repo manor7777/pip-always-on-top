@@ -14,6 +14,10 @@
       <default>24</default>
       <summary>Gap between the PiP window and the screen edge (pixels)</summary>
     </key>
+    <key name="raise-on-restore" type="b">
+      <default>true</default>
+      <summary>Bring the browser window to the front when a PiP window's restore button is pressed</summary>
+    </key>
     <key name="extra-titles" type="as">
       <default>[]</default>
       <summary>Extra window titles (case-insensitive substrings) treated as PiP</summary>

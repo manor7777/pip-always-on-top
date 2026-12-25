@@ -33,6 +33,13 @@ export default class PipAlwaysOnTopPrefs extends ExtensionPreferences {
         settings.bind('move-to-corner', margin, 'sensitive', Gio.SettingsBindFlags.GET);
         group.add(margin);
 
+        const raise = new Adw.SwitchRow({
+            title: 'Restore button brings the browser to the front',
+            subtitle: 'When you press “back to tab” in a PiP window',
+        });
+        settings.bind('raise-on-restore', raise, 'active', Gio.SettingsBindFlags.DEFAULT);
+        group.add(raise);
+
         const extraGroup = new Adw.PreferencesGroup({
             title: 'Other apps',
             description: 'Firefox, Chrome, Brave, Chromium and Foyer are detected already. ' +

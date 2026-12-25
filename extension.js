@@ -14,6 +14,7 @@
 
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 /* Whole-title matches (lower case). Firefox, Chrome/Brave/Chromium/Edge/Vivaldi/Opera and
@@ -67,6 +68,12 @@ const SELF_PIP_MAX_SHARE = 0.45;
  * Mutter's initial placement have finished. */
 const MOVE_DELAY_MS = 150;
 
+/* Pressing a PiP window's restore ("back to tab") button closes it and makes the browser ask for
+ * its main window to be activated. GNOME refuses and only marks that window as demanding attention.
+ * The close and minimise buttons don't ask, so a request from the same process this close to the
+ * PiP window closing means "restore". In practice the gap is about 20 ms. */
+const RESTORE_WINDOW_MS = 1000;
+
 export default class PipAlwaysOnTop extends Extension {
     enable() {
         this._settings = this.getSettings();
@@ -74,6 +81,12 @@ export default class PipAlwaysOnTop extends Extension {
 
         this._createdId = global.display.connect('window-created',
             (_display, win) => this._track(win));
+
+        this._raiseIdle = 0;
+        this._pipClosed = null;      // {pid, time} of the last PiP window that closed
+        this._attention = null;      // {win, pid, time} of the last window that asked for attention
+        this._attentionId = global.display.connect('window-demands-attention',
+            (_display, win) => this._onAttention(win));
 
         this._settingsId = this._settings.connect('changed', () => {
             for (const win of this._windows.keys())
@@ -90,6 +103,14 @@ export default class PipAlwaysOnTop extends Extension {
     disable() {
         global.display.disconnect(this._createdId);
         this._createdId = 0;
+        global.display.disconnect(this._attentionId);
+        this._attentionId = 0;
+        if (this._raiseIdle) {
+            GLib.source_remove(this._raiseIdle);
+            this._raiseIdle = 0;
+        }
+        this._pipClosed = null;
+        this._attention = null;
         this._settings.disconnect(this._settingsId);
         this._settingsId = 0;
 
@@ -115,6 +136,7 @@ export default class PipAlwaysOnTop extends Extension {
             idle: 0,
             moveTimer: 0,
             isPip: false,
+            pid: 0,
             madeAbove: false,
             madeSticky: false,
         };
@@ -126,6 +148,10 @@ export default class PipAlwaysOnTop extends Extension {
         state.ids.push(win.connect('unmanaging', () => {
             this._untrack(win, state);
             this._windows?.delete(win);
+            if (this._attention?.win === win)
+                this._attention = null;
+            if (state.isPip)
+                this._onPipClosed(state.pid);
         }));
         this._windows.set(win, state);
         this._queueCheck(win);
@@ -223,6 +249,45 @@ export default class PipAlwaysOnTop extends Extension {
             this._restore(win, state);
         }
         state.isPip = isPip;
+        if (isPip)
+            state.pid = win.get_pid();
+    }
+
+    _onPipClosed(pid) {
+        this._pipClosed = {pid, time: GLib.get_monotonic_time()};
+        this._raiseIfRestored();
+    }
+
+    _onAttention(win) {
+        const state = this._windows?.get(win);
+        if (!state || state.isPip)
+            return;
+        this._attention = {win, pid: win.get_pid(), time: GLib.get_monotonic_time()};
+        this._raiseIfRestored();
+    }
+
+    /* The two events can arrive in either order, so this runs after each of them. */
+    _raiseIfRestored() {
+        const closed = this._pipClosed;
+        const asked = this._attention;
+        if (!closed || !asked || closed.pid <= 0 || closed.pid !== asked.pid ||
+            Math.abs(closed.time - asked.time) > RESTORE_WINDOW_MS * 1000)
+            return;
+        this._pipClosed = null;
+        this._attention = null;
+        if (!this._settings.get_boolean('raise-on-restore'))
+            return;
+
+        const {win} = asked;
+        if (this._raiseIdle)
+            GLib.source_remove(this._raiseIdle);
+        this._raiseIdle = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._raiseIdle = 0;
+            // Also unminimises it and switches to its workspace if needed.
+            if (this._windows?.has(win))
+                Main.activateWindow(win);
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     _restore(win, state) {
